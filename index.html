@@ -1,0 +1,339 @@
+<!DOCTYPE html>
+<html lang="en">
+
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>ZenFlow Ultra | All-in-One Focus Workspace</title>
+    <script src="https://cdn.tailwindcss.com"></script>
+    <script src="https://unpkg.com/react@18/umd/react.development.js"></script>
+    <script src="https://unpkg.com/react-dom@18/umd/react-dom.development.js"></script>
+    <script src="https://unpkg.com/@babel/standalone/babel.min.js"></script>
+    <script src="https://unpkg.com/lucide@latest"></script>
+    <style>
+        @import url('https://fonts.googleapis.com/css2?family=Plus+Jakarta+Sans:wght@300;400;600;800&display=swap');
+
+        :root {
+            --accent: #6366f1;
+        }
+
+        body {
+            font-family: 'Plus Jakarta Sans', sans-serif;
+            background-color: #020205;
+            color: #ffffff;
+            transition: all 1.2s ease;
+            overflow-x: hidden;
+        }
+
+        .glass {
+            background: rgba(255, 255, 255, 0.03);
+            backdrop-filter: blur(25px) saturate(180%);
+            border: 1px solid rgba(255, 255, 255, 0.08);
+        }
+
+        .progress-ring__circle {
+            transition: stroke-dashoffset 1s linear;
+            transform: rotate(-90deg);
+            transform-origin: 50% 50%;
+        }
+
+        .animate-spin-slow {
+            animation: spin 15s linear infinite;
+        }
+
+        @keyframes spin {
+            from {
+                transform: rotate(0deg);
+            }
+
+            to {
+                transform: rotate(360deg);
+            }
+        }
+
+        input[type=range] {
+            appearance: none;
+            background: rgba(255, 255, 255, 0.05);
+            height: 4px;
+            border-radius: 10px;
+            cursor: pointer;
+        }
+
+        input[type=range]::-webkit-slider-thumb {
+            appearance: none;
+            height: 14px;
+            width: 14px;
+            border-radius: 50%;
+            background: #fff;
+            cursor: pointer;
+            border: 2px solid var(--accent);
+        }
+
+        kbd {
+            background: rgba(255, 255, 255, 0.1);
+            border: 1px solid rgba(255, 255, 255, 0.2);
+            border-radius: 5px;
+            padding: 2px 7px;
+            font-size: 0.65rem;
+            font-weight: 800;
+        }
+
+        .dragging {
+            opacity: 0.4;
+            scale: 0.95;
+        }
+
+        .custom-scrollbar::-webkit-scrollbar {
+            width: 4px;
+        }
+
+        .custom-scrollbar::-webkit-scrollbar-thumb {
+            background: rgba(255, 255, 255, 0.1);
+            border-radius: 10px;
+        }
+    </style>
+</head>
+
+<body class="min-h-screen py-10 px-4">
+    <div id="root"></div>
+
+    <script type="text/babel">
+        const { useState, useEffect, useRef } = React;
+
+        function App() {
+            // Configuration
+            const themes = [
+                { id: 'city', name: 'Cyber City', img: 'https://images.unsplash.com/photo-1542362567-b04400281656?q=80&w=2070', accent: '#818cf8', ambient: 'https://www.soundhelix.com/examples/mp3/SoundHelix-Song-1.mp3' },
+                { id: 'rain', name: 'Rainy Forest', img: 'https://images.unsplash.com/photo-1441974231531-c6227db76b6e?q=80&w=2071', accent: '#34d399', ambient: 'https://www.soundhelix.com/examples/mp3/SoundHelix-Song-8.mp3' }
+            ];
+            const lofiTracks = ["https://icecast2.lofigirl.com/lofigirl", "https://stream.chillhop.com/v1/lofi/stream"];
+
+            // Persistence States
+            const [tasks, setTasks] = useState(() => JSON.parse(localStorage.getItem('tasks')) || []);
+            const [history, setHistory] = useState(() => JSON.parse(localStorage.getItem('history')) || []);
+            const [presets, setPresets] = useState(() => JSON.parse(localStorage.getItem('presets')) || [{ name: 'Standard', mins: 25 }, { name: 'Deep Work', mins: 50 }]);
+
+            // Logic States
+            const [currentTheme, setCurrentTheme] = useState(themes[0]);
+            const [seconds, setSeconds] = useState(25 * 60);
+            const [totalTime, setTotalTime] = useState(25 * 60);
+            const [isActive, setIsActive] = useState(false);
+            const [isPlaying, setIsPlaying] = useState(false);
+            const [musicVol, setMusicVol] = useState(0.5);
+            const [ambientVol, setAmbientVol] = useState(0.3);
+            const [quote, setQuote] = useState({ q: "Focus on being productive instead of busy.", a: "Tim Ferriss" });
+            const [taskInput, setTaskInput] = useState("");
+
+            // Refs
+            const musicRef = useRef(new Audio(lofiTracks[0]));
+            const ambientRef = useRef(new Audio(themes[0].ambient));
+            const inputRef = useRef(null);
+            const dragItem = useRef(null);
+
+            // --- BOUNTY: Keyboard Shortcuts ---
+            useEffect(() => {
+                const handleKey = (e) => {
+                    if (document.activeElement.tagName === 'INPUT') return;
+                    if (e.code === 'Space') { e.preventDefault(); handleToggleMusic(); }
+                    if (e.code === 'KeyS') { e.preventDefault(); setIsActive(!isActive); }
+                    if (e.code === 'KeyN') { e.preventDefault(); inputRef.current?.focus(); }
+                    if (e.code === 'KeyC') { e.preventDefault(); setTasks(tasks.filter(t => !t.completed)); }
+                };
+                window.addEventListener('keydown', handleKey);
+                return () => window.removeEventListener('keydown', handleKey);
+            }, [isPlaying, isActive, tasks]);
+
+            // --- BOUNTY: Quotes API (Refreshes every 5 mins) ---
+            const fetchQuote = async () => {
+                try {
+                    const res = await fetch(`https://corsproxy.io/?${encodeURIComponent('https://zenquotes.io/api/random')}`);
+                    const data = await res.json();
+                    if (data[0]) setQuote({ q: data[0].q, a: data[0].a });
+                } catch (e) { console.log("Quote API fail - using fallback"); }
+            };
+            useEffect(() => {
+                fetchQuote();
+                const itv = setInterval(fetchQuote, 5 * 60 * 1000);
+                return () => clearInterval(itv);
+            }, []);
+
+            // --- BOUNTY: Ambient Theme Logic ---
+            useEffect(() => {
+                document.body.style.backgroundImage = `linear-gradient(rgba(2,2,5,0.85), rgba(2,2,5,0.85)), url(${currentTheme.img})`;
+                document.body.style.backgroundSize = "cover";
+                document.documentElement.style.setProperty('--accent', currentTheme.accent);
+
+                ambientRef.current.pause();
+                ambientRef.current = new Audio(currentTheme.ambient);
+                ambientRef.current.loop = true;
+                ambientRef.current.volume = ambientVol;
+                if (isPlaying) ambientRef.current.play();
+            }, [currentTheme]);
+
+            const handleToggleMusic = () => {
+                if (isPlaying) {
+                    musicRef.current.pause();
+                    ambientRef.current.pause();
+                } else {
+                    musicRef.current.play();
+                    ambientRef.current.play();
+                }
+                setIsPlaying(!isPlaying);
+            };
+
+            // --- BOUNTY: Timer & History Logic ---
+            useEffect(() => {
+                let itv = null;
+                if (isActive && seconds > 0) itv = setInterval(() => setSeconds(s => s - 1), 1000);
+                else if (seconds === 0) {
+                    setIsActive(false);
+                    const newEntry = { id: Date.now(), date: new Date().toLocaleTimeString(), duration: Math.floor(totalTime / 60), tasks: tasks.filter(t => t.completed).length };
+                    setHistory([newEntry, ...history]);
+                    new Audio('https://actions.google.com/sounds/v1/alarms/beep_short.ogg').play();
+                    setSeconds(totalTime);
+                }
+                return () => clearInterval(itv);
+            }, [isActive, seconds]);
+
+            // Persistence Sync
+            useEffect(() => {
+                localStorage.setItem('tasks', JSON.stringify(tasks));
+                localStorage.setItem('history', JSON.stringify(history));
+                localStorage.setItem('presets', JSON.stringify(presets));
+                if (window.lucide) lucide.createIcons();
+            });
+
+            // --- BOUNTY: Animated Ring Math ---
+            const radius = 85;
+            const circumference = 2 * Math.PI * radius;
+            const offset = circumference - (seconds / totalTime) * circumference;
+
+            return (
+                <div className="w-full max-w-6xl mx-auto space-y-8">
+                    {/* Header & Theme Switcher */}
+                    <header className="flex flex-col items-center space-y-6">
+                        <h1 className="text-3xl md:text-5xl font-extrabold tracking-tight text-white">
+                            ZenFlow Ultra
+                        </h1>
+
+                        <div className="flex bg-white/5 p-1 rounded-full border border-white/10">
+                            {themes.map(t => (
+                                <button key={t.id} onClick={() => setCurrentTheme(t)}
+                                    className={`px-8 py-2 rounded-full text-[10px] font-black uppercase tracking-widest transition-all
+                ${currentTheme.id === t.id ? 'bg-white text-black' : 'text-white/40 hover:text-white'}`}>
+                                    {t.name}
+                                </button>
+                            ))}
+                        </div>
+                    </header>
+
+                    <div className="grid grid-cols-1 lg:grid-cols-3 gap-8">
+
+                        {/* Audio Interface (Music + Ambient) */}
+                        <div className="glass p-8 rounded-[3rem] border-t-4" style={{ borderColor: currentTheme.accent }}>
+                            <h3 className="text-white/30 uppercase text-[10px] font-black mb-8">Audio Mix</h3>
+                            <div className="flex flex-col items-center space-y-8">
+                                <div className={`w-32 h-32 rounded-full border border-white/10 flex items-center justify-center ${isPlaying ? 'animate-spin-slow' : ''}`}>
+                                    <i data-lucide="music" className="w-10 h-10 text-white/20"></i>
+                                </div>
+                                <div className="w-full space-y-4">
+                                    
+                                    <div className="space-y-2">
+                                        <div className="flex justify-between text-[9px] uppercase font-bold text-white/40"><span>Ambient Vol</span></div>
+                                        <input type="range" min="0" max="1" step="0.1" value={ambientVol} onChange={(e) => { setAmbientVol(e.target.value); ambientRef.current.volume = e.target.value }} className="w-full" />
+                                    </div>
+                                    <button onClick={handleToggleMusic} className="w-full py-4 rounded-2xl bg-white text-black font-black text-xs uppercase tracking-widest">
+                                        {isPlaying ? "Pause Stream" : "Start Stream"}
+                                    </button>
+                                </div>
+                            </div>
+                        </div>
+
+                        {/* Timer Module (Animated Ring + Presets) */}
+                        <div className="glass p-8 rounded-[3rem] border-t-4 flex flex-col items-center justify-between" style={{ borderColor: currentTheme.accent }}>
+                            <h3 className="text-white/30 uppercase text-[10px] font-black w-full text-center">Chronos</h3>
+                            <div className="relative flex items-center justify-center my-6">
+                                <svg width="200" height="200">
+                                    <circle className="text-white/5" strokeWidth="4" stroke="currentColor" fill="transparent" r={radius} cx="100" cy="100" />
+                                    <circle className="progress-ring__circle" style={{ stroke: currentTheme.accent }} strokeWidth="4" strokeDasharray={circumference} strokeDashoffset={offset} strokeLinecap="round" stroke="currentColor" fill="transparent" r={radius} cx="100" cy="100" />
+                                </svg>
+                                <span className="absolute text-5xl font-light">{Math.floor(seconds / 60)}:{(seconds % 60).toString().padStart(2, '0')}</span>
+                            </div>
+                            <div className="w-full space-y-4">
+                                <div className="flex gap-2 justify-center">
+                                    {presets.map((p, i) => (
+                                        <button key={i} onClick={() => { setIsActive(false); setSeconds(p.mins * 60); setTotalTime(p.mins * 60); }}
+                                            className="text-[9px] bg-white/5 border border-white/10 px-3 py-2 rounded-lg hover:bg-white/10">{p.name}</button>
+                                    ))}
+                                </div>
+                                <button onClick={() => setIsActive(!isActive)} className="w-full py-4 rounded-2xl bg-white text-black font-black text-xs uppercase">
+                                    {isActive ? "Stop" : "Focus"}
+                                </button>
+                            </div>
+                        </div>
+
+                        {/* Task Panel (DnD) */}
+                        <div className="glass p-8 rounded-[3rem] border-t-4 flex flex-col" style={{ borderColor: currentTheme.accent }}>
+                            <h3 className="text-white/30 uppercase text-[10px] font-black mb-6">Objective Matrix</h3>
+                            <input ref={inputRef} value={taskInput} onChange={(e) => setTaskInput(e.target.value)}
+                                onKeyDown={(e) => { if (e.key === 'Enter' && taskInput) { setTasks([{ id: Date.now(), text: taskInput, completed: false }, ...tasks]); setTaskInput(""); } }}
+                                placeholder="New task..." className="w-full bg-white/5 border border-white/10 rounded-2xl px-5 py-4 focus:outline-none text-sm mb-4" />
+                            <div className="flex-1 overflow-y-auto space-y-3 custom-scrollbar pr-2">
+                                {tasks.map((t, i) => (
+                                    <div key={t.id} draggable
+                                        onDragStart={() => dragItem.current = i}
+                                        onDragOver={(e) => { e.preventDefault(); }}
+                                        onDrop={() => {
+                                            const _tasks = [...tasks];
+                                            const draggedItem = _tasks.splice(dragItem.current, 1)[0];
+                                            _tasks.splice(i, 0, draggedItem);
+                                            setTasks(_tasks);
+                                        }}
+                                        className="flex items-center gap-4 p-4 rounded-2xl bg-white/[0.02] border border-white/5 group task-item">
+                                        <button onClick={() => setTasks(tasks.map(x => x.id === t.id ? { ...x, completed: !x.completed } : x))}
+                                            className={`w-5 h-5 rounded border ${t.completed ? 'bg-white' : 'border-white/20'}`}>
+                                            {t.completed && <i data-lucide="check" className="w-3 h-3 text-black"></i>}
+                                        </button>
+                                        <span className={`text-xs flex-1 ${t.completed ? 'line-through opacity-30' : ''}`}>{t.text}</span>
+                                    </div>
+                                ))}
+                            </div>
+                        </div>
+                    </div>
+
+                    {/* Footer (Quotes + History + Shortcuts) */}
+                    <div className="grid grid-cols-1 lg:grid-cols-2 gap-8">
+                        <div className="glass p-8 rounded-[3rem] flex flex-col items-center justify-center text-center">
+                            <p className="text-lg font-light italic text-white/60">"{quote.q}"</p>
+                            <p className="text-[10px] uppercase tracking-widest mt-4 font-bold" style={{ color: currentTheme.accent }}>— {quote.a}</p>
+                        </div>
+
+                        <div className="glass rounded-[3rem] p-8 overflow-hidden">
+                            <h3 className="text-white/30 uppercase text-[10px] font-black mb-4">History Log</h3>
+                            <div className="space-y-3 max-h-32 overflow-y-auto custom-scrollbar">
+                                {history.map(h => (
+                                    <div key={h.id} className="text-[10px] flex justify-between border-b border-white/5 pb-2">
+                                        <span>{h.date}</span>
+                                        <span>{h.duration}m Session</span>
+                                        <span className="text-emerald-500">{h.tasks} Tasks Done</span>
+                                    </div>
+                                ))}
+                            </div>
+                        </div>
+                    </div>
+                    <div className="inline-flex mx-auto justify-center space-x-6 text-[9px] font-black uppercase text-black bg-white/80 backdrop-blur-md px-6 py-3 rounded-xl border border-black/10">
+                        <span><kbd className="bg-black/10 text-black border-black/20">Space</kbd> Play/Pause</span>
+                        <span><kbd className="bg-black/10 text-black border-black/20">S</kbd> Start/Pause Timer</span>
+                        <span><kbd className="bg-black/10 text-black border-black/20">N</kbd> New Task</span>
+                        <span><kbd className="bg-black/10 text-black border-black/20">C</kbd> Clear Done</span>
+                    </div>
+                </div>
+            );
+        }
+
+        const root = ReactDOM.createRoot(document.getElementById('root'));
+        root.render(<App />);
+    </script>
+</body>
+
+</html>
